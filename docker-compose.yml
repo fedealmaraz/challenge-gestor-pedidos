@@ -1,0 +1,62 @@
+version: '3.8'
+
+services:
+  # 1. Base de Datos
+  db:
+    image: postgres:15
+    container_name: pedidos_db
+    environment:
+      POSTGRES_USER: usuario_db
+      POSTGRES_PASSWORD: futura_pass
+      POSTGRES_DB: pedidos_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - app_network
+    # Healthcheck: Avisa cuando la DB está realmente lista para recibir conexiones
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U usuario_db -d pedidos_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. Backend (NestJS)
+  backend:
+    build:
+      context: ./backend
+    container_name: pedidos_backend
+    ports:
+      - "3000:3000"
+    environment:
+      # Conexión interna a la DB ('db') usando la clave correcta
+      DATABASE_URL: "postgresql://usuario_db:futura_pass@db:5432/pedidos_db?schema=public"
+      JWT_SECRET: "futura_pass"
+    depends_on:
+      db:
+        condition: service_healthy # Espera a que el Healthcheck de la DB de luz verde
+    # Ejecuta las migraciones (crea tablas) Y LUEGO inicia el servidor
+    command: sh -c "npx prisma migrate deploy && npm run start:prod"
+    networks:
+      - app_network
+
+  # 3. Frontend (React + Vite)
+  frontend:
+    build:
+      context: ./frontend
+    container_name: pedidos_frontend
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: "http://localhost:3000/api"
+    depends_on:
+      - backend
+    networks:
+      - app_network
+
+volumes:
+  postgres_data:
+
+networks:
+  app_network:
